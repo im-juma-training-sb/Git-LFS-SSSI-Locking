@@ -1,0 +1,28 @@
+# =============================================================================
+# Git LFS Tracking & Locking Configuration for SSIS Packages
+# =============================================================================
+#
+# This file configures Git LFS to:
+#   1. Track .dtsx files as LFS objects (avoids bloating the repo with XML diffs)
+#   2. Mark .dtsx files as "lockable" — they become read-only on disk unless
+#      explicitly locked via `git lfs lock`
+#
+# The lockable flag works in concert with:
+#   git config lfs.setlockablereadonly true
+#
+# When both are set, any .dtsx file you haven't locked will have its write
+# permission removed on checkout, preventing accidental edits.
+# =============================================================================
+# ─── SSIS Packages ───────────────────────────────────────────────────────────
+# Primary target: all Integration Services packages
+*.dtsx filter=lfs diff=lfs merge=lfs -text lockable
+# ─── SSIS Project Files ──────────────────────────────────────────────────────
+# Project-level files that can also cause merge conflicts
+*.dtproj filter=lfs diff=lfs merge=lfs -text lockable
+# ─── SSIS Package Parameters / Configurations ────────────────────────────────
+# Connection manager and parameter files (optional — uncomment if needed)
+# *.conmgr filter=lfs diff=lfs merge=lfs -text lockable
+# *.params filter=lfs diff=lfs merge=lfs -text lockable
+# ─── Other Binary Assets (extend as needed) ──────────────────────────────────
+# If your SSIS project bundles other binary files, track them here:
+# *.ispac filter=lfs diff=lfs merge=lfs -text lockable
