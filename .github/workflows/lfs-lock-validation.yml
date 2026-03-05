@@ -11,6 +11,7 @@
 name: LFS Lock Validation
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - '**/*.dtsx'
