@@ -39,7 +39,7 @@ git lfs install
 
 ### ".dtsx files are not marked as lockable"
 
-**Symptom:** `lfs-admin.sh check` reports `.dtsx` not lockable
+**Symptom:** `.dtsx` files are not lockable
 
 **Fix:**
 ```bash
@@ -67,9 +67,10 @@ git checkout -- '*.dtsx'
 
 **Fix:**
 ```bash
-chmod +x scripts/setup.sh
-./scripts/setup.sh
-# (hooks are installed automatically during setup)
+# No scripts needed — configure Git directly:
+git config lfs.setlockablereadonly true
+git config lfs.locksverify true
+git checkout -- '*.dtsx' '*.dtproj'
 ```
 
 ---
@@ -390,10 +391,6 @@ git checkout -- '*.dtproj'
 If everything is broken, start fresh:
 
 ```bash
-# Run the setup again
-./scripts/setup.sh
-
-# Or manual reset:
 git lfs install --local
 git config lfs.setlockablereadonly true
 git config lfs.locksverify true
@@ -428,5 +425,6 @@ git lfs ls-files                           # All LFS-tracked files
 ls -la *.dtsx                              # File permissions (Unix)
 
 # ─── Comprehensive check ─────────────────────────────────
-./scripts/lfs-admin.sh check               # Full diagnostic
+git config --get lfs.setlockablereadonly   # Should say "true"
+git config --get lfs.locksverify           # Should say "true"
 ```

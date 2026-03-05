@@ -7,11 +7,11 @@
 #
 # NOTE: Git LFS blocks certain keys from being read from .lfsconfig for
 # security (a malicious repo could alter file permissions or behaviour).
-# The following settings are applied locally by scripts/setup.sh instead:
+# The following settings must be applied locally via git config:
 #
-#   lfs.setlockablereadonly = true   (makes locked files read-only on disk)
-#   lfs.locksverify         = true   (blocks push unless lock is held)
-#   lfs.concurrenttransfers = 8      (parallel upload/download streams)
+#   git config lfs.setlockablereadonly true   (makes locked files read-only on disk)
+#   git config lfs.locksverify         true   (blocks push unless lock is held)
+#   git config lfs.concurrenttransfers 8      (parallel upload/download streams)
 #
-# Run ./scripts/setup.sh to apply them automatically.
+# See the README for setup instructions.
 # =============================================================================

@@ -97,19 +97,10 @@ Clone / Pull                Lock                     Unlock
 git clone https://github.com/<org>/<repo>.git
 cd <repo>
 
-# Copy the configuration files from this project into your repo:
-#   .gitattributes
-#   .lfsconfig
-#   hooks/
-
-# Run the admin setup script
-chmod +x scripts/setup.sh
-./scripts/setup.sh --admin
+# Copy .gitattributes and .lfsconfig from this project into your repo
 ```
 
-### 1.3 Manual Setup (Step-by-Step)
-
-If you prefer to configure manually:
+Then run these commands:
 
 ```bash
 # Step 1: Initialise Git LFS
@@ -166,16 +157,20 @@ Each flag:
 > **When:** Once per machine, after cloning the repo  
 > **Time:** ~3 minutes
 
-### 2.1 Automated Setup
+### 2.1 Setup Commands
 
 ```bash
-chmod +x scripts/setup.sh
-./scripts/setup.sh
-```
+# Initialise LFS locally
+git lfs install
 
-On Windows PowerShell:
-```powershell
-.\scripts\setup.ps1
+# Apply enforcement settings
+git config lfs.setlockablereadonly true
+git config lfs.locksverify true
+git config lfs.concurrenttransfers 8
+
+# Pull LFS objects and reset permissions
+git lfs pull
+git checkout -- '*.dtsx' '*.dtproj'
 ```
 
 ### 2.2 Install the VS Code Extension
@@ -204,13 +199,7 @@ After installing, you should see:
 
 ### 2.4 Verify LFS Configuration
 
-Run the environment check:
-```bash
-chmod +x scripts/lfs-admin.sh
-./scripts/lfs-admin.sh check
-```
-
-Or verify manually:
+Verify your configuration:
 ```bash
 git lfs install                                 # Should say "Updated hooks"
 git config --get lfs.setlockablereadonly        # Should say "true"
@@ -322,12 +311,6 @@ git lfs locks                           # All locks
 git lfs locks --path="*.dtsx"          # Filter to .dtsx only
 ```
 
-**Script:**
-```bash
-./scripts/lfs-admin.sh locks
-./scripts/lfs-admin.sh locks --user "alice"
-```
-
 ### 3.3 Multi-File Edits
 
 If you need to edit multiple packages:
@@ -366,14 +349,11 @@ git lfs unlock path/to/Package3.dtsx
 ### View All Locks
 
 ```bash
-# Script with formatted output
-./scripts/lfs-admin.sh locks
+# List all active locks
+git lfs locks
 
-# Detailed audit report
-./scripts/lfs-admin.sh status
-
-# Save report to file
-./scripts/lfs-admin.sh status --output report.txt
+# Filter by path
+git lfs locks --path="*.dtsx"
 ```
 
 ### Force-Unlock (Admin Only)
@@ -382,16 +362,7 @@ When a developer is unavailable and blocking others:
 
 ```bash
 # Unlock a specific file
-./scripts/lfs-admin.sh unlock path/to/Package.dtsx
-
-# Or directly:
 git lfs unlock path/to/Package.dtsx --force
-
-# Unlock all files held by a specific user
-./scripts/lfs-admin.sh unlock --user "alice"
-
-# Nuclear option — unlock everything
-./scripts/lfs-admin.sh unlock --all
 ```
 
 > **Warning:** Force-unlocking can cause data loss if the lock holder has uncommitted changes. Contact the developer first if possible.
@@ -401,11 +372,11 @@ git lfs unlock path/to/Package.dtsx --force
 Run periodically to identify locks held for more than 7 days with no matching commits:
 
 ```bash
-# Report only (no changes)
-./scripts/lfs-admin.sh cleanup --dry-run
+# List all locks to review for stale entries
+git lfs locks
 
-# Interactive cleanup
-./scripts/lfs-admin.sh cleanup
+# Force-unlock stale locks
+git lfs unlock path/to/StaleFile.dtsx --force
 ```
 
 ---

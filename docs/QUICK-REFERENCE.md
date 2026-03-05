@@ -76,9 +76,10 @@ git lfs track                        # Current tracking rules
 - [ ] Git 2.30+ installed → `git --version`
 - [ ] Git LFS 3.0+ installed → `git lfs version`
 - [ ] Repository cloned
-- [ ] Run `./scripts/setup.sh`
+- [ ] LFS initialised → `git lfs install`
+- [ ] Config applied → `git config lfs.setlockablereadonly true && git config lfs.locksverify true`
 - [ ] VS Code extension installed → `code --install-extension TheArche.git-lfs-file-locker`
-- [ ] Verify: `./scripts/lfs-admin.sh check`
+- [ ] Verify: `git config --get lfs.setlockablereadonly` returns `true`
 - [ ] `.dtsx` files are read-only → `ls -la *.dtsx`
 
 ---
@@ -87,19 +88,22 @@ git lfs track                        # Current tracking rules
 
 ```bash
 # Initial repo setup
-./scripts/setup.sh --admin
+git lfs install
+git lfs track "*.dtsx" --lockable
+git lfs track "*.dtproj" --lockable
+git config lfs.setlockablereadonly true
+git config lfs.locksverify true
+git add .gitattributes && git commit -m "chore: configure LFS locking" && git push
 
 # Force-unlock a specific file
-./scripts/lfs-admin.sh unlock path/to/File.dtsx
+git lfs unlock path/to/File.dtsx --force
 
-# Force-unlock all files by a user
-./scripts/lfs-admin.sh unlock --user "username"
+# View all active locks
+git lfs locks
 
-# Generate lock audit report
-./scripts/lfs-admin.sh status
-
-# Clean up stale locks (7+ days, no commits)
-./scripts/lfs-admin.sh cleanup --dry-run
+# Diagnostics
+git lfs env
+git lfs track
 ```
 
 ---
