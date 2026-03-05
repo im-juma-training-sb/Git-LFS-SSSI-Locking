@@ -13,13 +13,13 @@ name: LFS Lock Validation
 on:
   pull_request:
     paths:
-      - '**.dtsx'
-      - '**.dtproj'
+      - '**/*.dtsx'
+      - '**/*.dtproj'
   push:
     branches: [main, develop, release/**]
     paths:
-      - '**.dtsx'
-      - '**.dtproj'
+      - '**/*.dtsx'
+      - '**/*.dtproj'
 
 permissions:
   contents: read
