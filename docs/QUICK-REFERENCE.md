@@ -1,6 +1,6 @@
 # SSIS LFS Locking — Quick Reference Card
 
-> Print this or keep it pinned. Covers the 5-step daily workflow and common commands.
+> Print this or keep it pinned. Covers the 5-step daily workflow, manual CLI, and Copilot CLI commands.
 
 ---
 
@@ -10,25 +10,25 @@
  PULL  →  LOCK  →  EDIT  →  PUSH  →  UNLOCK
 ```
 
-| Step | VS Code (recommended) | Terminal |
-|------|----------------------|----------|
-| **1. Pull** | Source Control → `...` → Pull | `git pull` |
-| **2. Lock** | Right-click `.dtsx` → **Git LFS: Lock File** | `git lfs lock path/to/File.dtsx` |
-| **3. Edit** | Open and edit normally (file is now writable) | — |
-| **4. Push** | Source Control → Stage → Commit → Push | `git add . && git commit -m "msg" && git push` |
-| **5. Unlock** | Right-click `.dtsx` → **Git LFS: Unlock File** | `git lfs unlock path/to/File.dtsx` |
+### Method 1 — Manual CLI
 
----
+| Step | Command |
+|------|---------|
+| **1. Pull** | `git pull` |
+| **2. Lock** | `git lfs lock path/to/File.dtsx` |
+| **3. Edit** | Open and edit normally (file is now writable) |
+| **4. Push** | `git add . && git commit -m "msg" && git push` |
+| **5. Unlock** | `git lfs unlock path/to/File.dtsx` |
 
-## VS Code Extension Actions
+### Method 2 — GitHub Copilot CLI
 
-| Action | How |
-|--------|-----|
-| Lock file | Right-click in Explorer → **Git LFS: Lock File** |
-| Unlock file | Right-click in Explorer → **Git LFS: Unlock File** |
-| View all locks | Activity Bar → **Git LFS** view |
-| Lock detail table | Git LFS view → click table icon in title bar |
-| Refresh locks | Git LFS view → click refresh icon |
+| Step | Command |
+|------|---------|
+| **2. Lock** | `gh copilot suggest "lock path/to/File.dtsx with git lfs"` |
+| **3. View locks** | `gh copilot suggest "show all git lfs locks"` |
+| **5. Unlock** | `gh copilot suggest "unlock path/to/File.dtsx with git lfs"` |
+| **Force unlock** | `gh copilot suggest "force unlock path/to/File.dtsx with git lfs"` |
+| **Explain** | `gh copilot explain "git lfs locks --path=path/to/File.dtsx"` |
 
 ---
 
@@ -38,7 +38,7 @@
 # Lock / Unlock
 git lfs lock <path>                  # Lock a file
 git lfs unlock <path>                # Unlock YOUR file
-git lfs unlock <path> --force        # Admin: force-unlock anyone's file
+git lfs unlock <path> --force        # Force-unlock anyone's file
 
 # View Locks
 git lfs locks                        # All active locks
@@ -57,12 +57,35 @@ git lfs track                        # Current tracking rules
 
 ---
 
+## Force-Unlock (when someone is unavailable)
+
+```bash
+# 1. Check who holds the lock
+git lfs locks --path="path/to/File.dtsx"
+
+# 2. Force-unlock the file
+git lfs unlock path/to/File.dtsx --force
+
+# 3. Lock it yourself and continue
+git lfs lock path/to/File.dtsx
+```
+
+Or with Copilot CLI:
+```bash
+gh copilot suggest "force unlock path/to/File.dtsx in git lfs"
+```
+
+> **Warning:** Force-unlocking can cause data loss if the lock holder has uncommitted changes. Try to contact the developer first.
+
+---
+
 ## What If...?
 
 | Situation | What to do |
 |-----------|-----------|
 | **File is read-only** | Lock it first (that's by design) |
-| **Someone else has the lock** | Ask them to unlock, or admin: `git lfs unlock <path> --force` |
+| **Someone else has the lock** | Ask them to unlock, or force-unlock: `git lfs unlock <path> --force` |
+| **Team member is unavailable** | Force-unlock: `git lfs unlock <path> --force` then lock it yourself |
 | **Forgot to lock before editing** | `git stash` → lock → `git stash pop` → commit → push → unlock |
 | **Forgot to unlock after pushing** | Just run `git lfs unlock <path>` |
 | **Commit is blocked** | Lock the file, then retry `git commit` |
@@ -71,20 +94,21 @@ git lfs track                        # Current tracking rules
 
 ---
 
-## Setup Checklist (New Developer)
+## Setup Checklist (one-time per machine)
 
 - [ ] Git 2.30+ installed → `git --version`
 - [ ] Git LFS 3.0+ installed → `git lfs version`
+- [ ] GitHub CLI 2.0+ installed → `gh --version`
+- [ ] Copilot CLI extension installed → `gh extension install github/gh-copilot`
 - [ ] Repository cloned
 - [ ] LFS initialised → `git lfs install`
 - [ ] Config applied → `git config lfs.setlockablereadonly true && git config lfs.locksverify true`
-- [ ] VS Code extension installed → `code --install-extension TheArche.git-lfs-file-locker`
 - [ ] Verify: `git config --get lfs.setlockablereadonly` returns `true`
-- [ ] `.dtsx` files are read-only → `ls -la *.dtsx`
+- [ ] `.dtsx` files are read-only → `ls -la packages/*.dtsx`
 
 ---
 
-## Admin Cheat Sheet
+## Repo Setup (first time only)
 
 ```bash
 # Initial repo setup
@@ -94,9 +118,6 @@ git lfs track "*.dtproj" --lockable
 git config lfs.setlockablereadonly true
 git config lfs.locksverify true
 git add .gitattributes && git commit -m "chore: configure LFS locking" && git push
-
-# Force-unlock a specific file
-git lfs unlock path/to/File.dtsx --force
 
 # View all active locks
 git lfs locks

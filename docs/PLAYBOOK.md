@@ -1,19 +1,18 @@
 # SSIS LFS Locking — Operational Playbook
 
-> Complete guide for configuring and operating Git LFS exclusive locking on `.dtsx` files using GitHub Enterprise Cloud and the **Git LFS File Locker** VS Code extension by TheArche.
+> Complete guide for configuring and operating Git LFS exclusive locking on `.dtsx` files using GitHub Enterprise Cloud, managed via the Git CLI or GitHub Copilot CLI.
 
 ---
 
 ## Table of Contents
 
 1. [Overview & Architecture](#overview--architecture)
-2. [Phase 1 — Repository Configuration (Admin)](#phase-1--repository-configuration-admin)
-3. [Phase 2 — IDE Setup (Every Developer)](#phase-2--ide-setup-every-developer)
-4. [Phase 3 — Daily Workflow](#phase-3--daily-workflow)
-5. [Lock Management & Administration](#lock-management--administration)
-6. [Conflict Resolution](#conflict-resolution)
-7. [Branching Strategy Considerations](#branching-strategy-considerations)
-8. [Security & Compliance](#security--compliance)
+2. [Setup (one-time per machine)](#setup-one-time-per-machine)
+3. [Daily Workflow](#daily-workflow)
+4. [Lock Management & Force-Unlock](#lock-management--force-unlock)
+5. [Conflict Resolution](#conflict-resolution)
+6. [Branching Strategy Considerations](#branching-strategy-considerations)
+7. [Security & Compliance](#security--compliance)
 
 ---
 
@@ -43,14 +42,14 @@ SSIS packages (`.dtsx`) are XML-based, but Git cannot produce meaningful three-w
 └──────────────────────────┬──────────────────────────────────────────┘
                            │
 ┌──────────────────────────┴──────────────────────────────────────────┐
-│                     VS Code + Extension                             │
-│                     ──────────────────                               │
-│   Git LFS File Locker (TheArche.git-lfs-file-locker)               │
-│   Features:                                                         │
-│     • Right-click → Lock / Unlock in Explorer                       │
-│     • Activity Bar → "Git LFS" view with all active locks           │
-│     • Editor tab → detailed lock table with unlock/reveal actions   │
-│     • Auto-refresh of lock state                                    │
+│                  CLI Locking Methods                                │
+│                  ───────────────────                                │
+│   Method 1 — Manual CLI:                                            │
+│     git lfs lock / unlock / locks                                   │
+│                                                                     │
+│   Method 2 — GitHub Copilot CLI:                                    │
+│     gh copilot suggest "lock <file> with git lfs"                   │
+│     Translates natural language → git lfs commands                  │
 └──────────────────────────┬──────────────────────────────────────────┘
                            │
 ┌──────────────────────────┴──────────────────────────────────────────┐
@@ -75,56 +74,57 @@ Clone / Pull                Lock                     Unlock
 
 ---
 
-## Phase 1 — Repository Configuration (Admin)
+## Setup (one-time per machine)
 
-> **Who:** Team lead or repository admin  
-> **When:** Once per repository  
+> **Who:** Every team member  
+> **When:** Once per machine, after cloning the repo  
 > **Time:** ~5 minutes
 
-### 1.1 Prerequisites
+### Prerequisites
 
 | Requirement | How to verify |
 |-------------|--------------|
 | Git 2.30+ | `git --version` |
 | Git LFS 3.0+ | `git lfs version` |
+| GitHub CLI 2.0+ | `gh --version` |
+| Copilot CLI extension | `gh copilot --version` (install: `gh extension install github/gh-copilot`) |
 | Push access to the repo | `git push --dry-run` |
 | GHEC with LFS enabled | Check repo Settings → General → Git LFS |
 
-### 1.2 Automated Setup
+### Setup Steps
 
 ```bash
-# Clone the repository (if not already)
+# 1. Clone the repository
 git clone https://github.com/<org>/<repo>.git
 cd <repo>
 
-# Copy .gitattributes and .lfsconfig from this project into your repo
-```
-
-Then run these commands:
-
-```bash
-# Step 1: Initialise Git LFS
+# 2. Initialise Git LFS
 git lfs install
 
-# Step 2: Track SSIS packages as lockable
+# 3. Track SSIS packages as lockable (if not already tracked)
 git lfs track "*.dtsx" --lockable
 git lfs track "*.dtproj" --lockable
 
-# Step 3: Enforce read-only mode
+# 4. Enforce read-only mode on unlocked files
 git config lfs.setlockablereadonly true
 
-# Step 4: Enable lock verification on push
+# 5. Enable lock verification on push
 git config lfs.locksverify true
 
-# Step 5: Commit and push
+# 6. Parallel transfers (optional, improves performance)
+git config lfs.concurrenttransfers 8
+
+# 7. Pull LFS objects and reset permissions
+git lfs pull
+git checkout -- '*.dtsx' '*.dtproj'
+
+# 8. Commit and push tracking config (first-time repo setup only)
 git add .gitattributes
 git commit -m "chore: configure Git LFS locking for SSIS packages"
 git push origin main
 ```
 
-### 1.4 Verify Configuration
-
-After setup, verify with:
+### Verify Configuration
 
 ```bash
 # Should show *.dtsx and *.dtproj with 'lockable'
@@ -135,7 +135,21 @@ git config --get lfs.setlockablereadonly
 git config --get lfs.locksverify
 ```
 
-### 1.5 What `.gitattributes` Contains
+### Verify File Permissions
+
+Any `.dtsx` file you **don't** hold a lock on should be read-only:
+
+```bash
+# macOS/Linux
+ls -la packages/*.dtsx
+# Should show r--r--r-- (no write permissions)
+
+# Windows PowerShell
+Get-ChildItem *.dtsx | Select-Object Name, IsReadOnly
+# Should show IsReadOnly = True
+```
+
+### What `.gitattributes` Contains
 
 ```gitattributes
 *.dtsx filter=lfs diff=lfs merge=lfs -text lockable
@@ -151,167 +165,75 @@ Each flag:
 
 ---
 
-## Phase 2 — IDE Setup (Every Developer)
+## Daily Workflow
 
-> **Who:** Every developer on the team  
-> **When:** Once per machine, after cloning the repo  
-> **Time:** ~3 minutes
+> **The Golden Rule:** Pull → Lock → Edit → Push → Unlock. _Always_ in this order.
 
-### 2.1 Setup Commands
-
-```bash
-# Initialise LFS locally
-git lfs install
-
-# Apply enforcement settings
-git config lfs.setlockablereadonly true
-git config lfs.locksverify true
-git config lfs.concurrenttransfers 8
-
-# Pull LFS objects and reset permissions
-git lfs pull
-git checkout -- '*.dtsx' '*.dtproj'
-```
-
-### 2.2 Install the VS Code Extension
-
-Install **Git LFS File Locker** by TheArche — this is the bridge between the LFS locking API and the VS Code UI.
-
-**Option A — Command line:**
-```bash
-code --install-extension TheArche.git-lfs-file-locker
-```
-
-**Option B — VS Code UI:**
-1. Open **Extensions** view (`Ctrl+Shift+X` / `Cmd+Shift+X`)
-2. Search: `Git LFS File Locker`
-3. Click **Install** on the one by **TheArche**
-
-### 2.3 Verify the Extension
-
-After installing, you should see:
-
-| Feature | Where |
-|---------|-------|
-| **Lock / Unlock menu items** | Right-click any file in Explorer |
-| **Git LFS view** | Activity Bar (left sidebar) — shows all active locks |
-| **Lock table** | Click the "Show Active Locks in Editor" icon in the Git LFS view title bar |
-
-### 2.4 Verify LFS Configuration
-
-Verify your configuration:
-```bash
-git lfs install                                 # Should say "Updated hooks"
-git config --get lfs.setlockablereadonly        # Should say "true"
-git config --get lfs.locksverify               # Should say "true"
-```
-
-### 2.5 Verify File Permissions
-
-Any `.dtsx` file you **don't** hold a lock on should be read-only:
-
-```bash
-# macOS/Linux
-ls -la *.dtsx
-# Should show r--r--r-- (no write permissions)
-
-# Windows PowerShell
-Get-ChildItem *.dtsx | Select-Object Name, IsReadOnly
-# Should show IsReadOnly = True
-```
-
----
-
-## Phase 3 — Daily Workflow
-
-> **The Golden Rule:** Lock → Edit → Push → Unlock. _Always_ in this order.
-
-### 3.1 Standard Edit Cycle
+### Standard Edit Cycle
 
 ```
 ┌───────────┐     ┌──────────┐     ┌──────────┐     ┌──────────┐     ┌────────────┐
 │  1. PULL   │ → │  2. LOCK  │ → │  3. EDIT  │ → │  4. PUSH  │ → │  5. UNLOCK  │
-│  git pull  │   │Right-click│   │  Open in  │   │ Commit &  │   │ Right-click │
-│            │   │ → Lock    │   │ designer  │   │   push    │   │  → Unlock   │
+│  git pull  │   │ git lfs   │   │  Open in  │   │ Commit &  │   │  git lfs    │
+│            │   │   lock    │   │ designer  │   │   push    │   │   unlock    │
 └───────────┘     └──────────┘     └──────────┘     └──────────┘     └────────────┘
 ```
 
-#### Step 1 — Sync
+### Method 1 — Manual CLI
 
-```bash
-git pull
-```
+| Step | Command |
+|------|---------|
+| **1. Pull** | `git pull` |
+| **2. Lock** | `git lfs lock path/to/MyPackage.dtsx` |
+| **3. Edit** | Open and edit normally (file is now writable) |
+| **4. Push** | `git add path/to/MyPackage.dtsx && git commit -m "feat: update package" && git push` |
+| **5. Unlock** | `git lfs unlock path/to/MyPackage.dtsx` |
 
-This ensures you have the latest lock state and file contents.
-
-#### Step 2 — Lock the File
-
-**Using VS Code (recommended):**
-1. Open the **Explorer** sidebar
-2. Right-click the `.dtsx` file you want to edit
-3. Select **Git LFS: Lock File**
-4. The file's permission changes from read-only to writable
-
-**Alternative — terminal:**
-```bash
-git lfs lock path/to/MyPackage.dtsx
-```
-
-**What happens:**
+**What happens when you lock:**
 - The LFS server records the lock (your username + file path)
 - The local file permission is changed to writable
 - Other developers will see the file as locked (read-only on their machines)
 
-#### Step 3 — Edit
+### Method 2 — GitHub Copilot CLI
 
-Open the `.dtsx` file in your SSIS editor (Visual Studio SSIS Designer, Azure Data Studio, or any compatible tool). The file is now writable because you hold the lock.
+Use natural language to generate the correct `git lfs` commands:
 
-#### Step 4 — Commit & Push
-
-**Using VS Code Source Control:**
-1. Stage the `.dtsx` file
-2. Write a commit message
-3. Click **Commit** then **Push** (or use **Commit & Push**)
-
-**Using the terminal:**
 ```bash
-git add path/to/MyPackage.dtsx
-git commit -m "feat: add new data flow to MyPackage"
-git push
+# Lock a file
+gh copilot suggest "lock the file packages/ETL_DailyRefresh.dtsx with git lfs"
+
+# View all active locks
+gh copilot suggest "show all current git lfs locks"
+
+# Check who holds a specific lock
+gh copilot suggest "check who has locked packages/ETL_DailyRefresh.dtsx in git lfs"
+
+# Unlock a file
+gh copilot suggest "unlock packages/ETL_DailyRefresh.dtsx with git lfs"
+
+# Force-unlock someone else's file
+gh copilot suggest "force unlock packages/ETL_DailyRefresh.dtsx with git lfs"
+
+# Explain a command
+gh copilot explain "git lfs locks --path=packages/ETL_DailyRefresh.dtsx"
 ```
 
-The `pre-commit` hook verifies you hold the lock. The `lfs.locksverify` setting double-checks on push.
+> **Tip:** Copilot CLI translates your intent into the correct `git lfs` command and lets you review it before executing.
 
-#### Step 5 — Unlock
+### Checking Who Holds a Lock
 
-**Using VS Code (recommended):**
-1. Right-click the `.dtsx` file in Explorer
-2. Select **Git LFS: Unlock File**
-
-**Or from the Activity Bar:**
-1. Open the **Git LFS** view in the Activity Bar
-2. Find your locked file in the list
-3. Right-click → **Unlock File**
-
-**Alternative — terminal:**
 ```bash
-git lfs unlock path/to/MyPackage.dtsx
+# All locks
+git lfs locks
+
+# Filter to .dtsx only
+git lfs locks --path="*.dtsx"
+
+# Check a specific file
+git lfs locks --path="path/to/MyPackage.dtsx"
 ```
 
-### 3.2 Checking Who Holds a Lock
-
-**VS Code — Activity Bar:**
-- Click the **Git LFS** icon in the Activity Bar
-- The tree view shows all active locks with owner names
-- Click the table icon in the title bar for a detailed editor view
-
-**Terminal:**
-```bash
-git lfs locks                           # All locks
-git lfs locks --path="*.dtsx"          # Filter to .dtsx only
-```
-
-### 3.3 Multi-File Edits
+### Multi-File Edits
 
 If you need to edit multiple packages:
 
@@ -333,7 +255,7 @@ git lfs unlock path/to/Package2.dtsx
 git lfs unlock path/to/Package3.dtsx
 ```
 
-### 3.4 What Happens If You Forget to Lock?
+### What Happens If You Forget to Lock?
 
 | Scenario | What blocks you | How to fix |
 |----------|----------------|------------|
@@ -344,7 +266,7 @@ git lfs unlock path/to/Package3.dtsx
 
 ---
 
-## Lock Management & Administration
+## Lock Management & Force-Unlock
 
 ### View All Locks
 
@@ -356,16 +278,32 @@ git lfs locks
 git lfs locks --path="*.dtsx"
 ```
 
-### Force-Unlock (Admin Only)
-
-When a developer is unavailable and blocking others:
-
+Or with Copilot CLI:
 ```bash
-# Unlock a specific file
-git lfs unlock path/to/Package.dtsx --force
+gh copilot suggest "list all git lfs locks in this repo"
 ```
 
-> **Warning:** Force-unlocking can cause data loss if the lock holder has uncommitted changes. Contact the developer first if possible.
+### Force-Unlock (when someone is unavailable)
+
+When a team member is out of office, on leave, or otherwise unreachable and their lock is blocking others:
+
+```bash
+# 1. Identify who holds the lock
+git lfs locks --path="path/to/Package.dtsx"
+
+# 2. Force-unlock the file
+git lfs unlock path/to/Package.dtsx --force
+
+# 3. Lock it yourself and continue working
+git lfs lock path/to/Package.dtsx
+```
+
+Or with Copilot CLI:
+```bash
+gh copilot suggest "force unlock path/to/Package.dtsx in git lfs"
+```
+
+> **Warning:** Force-unlocking can cause data loss if the lock holder has uncommitted changes. Try to contact the developer first. Use `--force` only when the person is genuinely unavailable.
 
 ### Stale Lock Cleanup
 
@@ -391,9 +329,12 @@ Lock failed: already locked by alice
 ```
 
 **Resolution:**
-1. Check the Git LFS view in VS Code Activity Bar to confirm who holds it
+1. Check who holds the lock:
+   ```bash
+   git lfs locks --path="path/to/Package.dtsx"
+   ```
 2. Contact the lock owner and ask them to finish + unlock
-3. If the owner is unavailable, an admin can force-unlock:
+3. If the owner is unavailable, force-unlock:
    ```bash
    git lfs unlock path/to/Package.dtsx --force
    ```
@@ -493,27 +434,15 @@ Every lock/unlock action is logged by the LFS server. GitHub Enterprise Cloud pr
 
 ---
 
-## Appendix: Extension Command Reference
-
-The **Git LFS File Locker** extension by TheArche provides:
-
-| Action | How to access |
-|--------|--------------|
-| Lock a file | Right-click file in Explorer → **Git LFS: Lock File** |
-| Unlock a file | Right-click file in Explorer → **Git LFS: Unlock File** |
-| View all locks | Click **Git LFS** in the Activity Bar |
-| Detailed lock table | Click "Show Active Locks in Editor" icon in Git LFS view title |
-| Unlock from lock view | Right-click locked file in Git LFS view → **Unlock** |
-| Reveal locked file | Right-click locked file in Git LFS view → **Reveal in Explorer** |
-| Refresh lock list | Click refresh icon in Git LFS view title bar |
-
 ## Appendix: CLI Command Reference
+
+### Manual CLI
 
 ```bash
 # ─── Locking ─────────────────────────────────────────────
 git lfs lock <path>                     # Acquire lock
 git lfs unlock <path>                   # Release YOUR lock
-git lfs unlock <path> --force           # Release ANY lock (admin)
+git lfs unlock <path> --force           # Release ANY lock (force-unlock)
 git lfs locks                           # List all locks
 git lfs locks --path="<pattern>"        # Filter locks by path
 
@@ -527,4 +456,21 @@ git lfs track                           # Show current tracking rules
 git lfs env                             # Show LFS environment
 git lfs status                          # Show LFS file status
 git lfs ls-files                        # List LFS-tracked files
+```
+
+### Copilot CLI
+
+```bash
+# ─── Lock / Unlock ───────────────────────────────────────
+gh copilot suggest "lock <file> with git lfs"
+gh copilot suggest "unlock <file> with git lfs"
+gh copilot suggest "force unlock <file> with git lfs"
+
+# ─── View Locks ──────────────────────────────────────────
+gh copilot suggest "show all git lfs locks"
+gh copilot suggest "check who locked <file> in git lfs"
+
+# ─── Explain Commands ────────────────────────────────────
+gh copilot explain "git lfs locks --path=<file>"
+gh copilot explain "git config lfs.setlockablereadonly true"
 ```

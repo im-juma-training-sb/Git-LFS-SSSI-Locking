@@ -1,6 +1,6 @@
 # SSIS LFS Locking — Troubleshooting Guide
 
-> Solutions for common issues when using Git LFS exclusive locking with the **Git LFS File Locker** VS Code extension.
+> Solutions for common issues when using Git LFS exclusive locking via the CLI or GitHub Copilot CLI.
 
 ---
 
@@ -10,8 +10,8 @@
 - [Locking Issues](#locking-issues)
 - [Permission Issues](#permission-issues)
 - [Commit & Push Issues](#commit--push-issues)
-- [Extension Issues](#extension-issues)
 - [Network & Authentication Issues](#network--authentication-issues)
+- [Force-Unlock Procedures](#force-unlock-procedures)
 - [Recovery Procedures](#recovery-procedures)
 
 ---
@@ -35,6 +35,34 @@ choco install git-lfs
 
 # Then initialise
 git lfs install
+```
+
+### "GitHub CLI is not installed"
+
+**Symptom:** `gh --version` returns "command not found"
+
+**Fix:**
+```bash
+# macOS
+brew install gh
+
+# Ubuntu/Debian
+sudo apt-get install gh
+
+# Windows (with Chocolatey)
+choco install gh
+
+# Then authenticate
+gh auth login --scopes "repo"
+```
+
+### "Copilot CLI extension is not installed"
+
+**Symptom:** `gh copilot --version` returns "unknown command"
+
+**Fix:**
+```bash
+gh extension install github/gh-copilot
 ```
 
 ### ".dtsx files are not marked as lockable"
@@ -86,14 +114,18 @@ git checkout -- '*.dtsx' '*.dtproj'
    ```bash
    git lfs locks --path="path/to/file.dtsx"
    ```
-   Or open the **Git LFS** view in the VS Code Activity Bar.
 
 2. Contact the lock owner and ask them to unlock.
 
-3. If they're unavailable, an admin can force-unlock:
+3. If they're unavailable, force-unlock:
    ```bash
    git lfs unlock path/to/file.dtsx --force
    ```
+
+Or with Copilot CLI:
+```bash
+gh copilot suggest "force unlock path/to/file.dtsx with git lfs"
+```
 
 ### "Lock failed: not allowed" / 403 error
 
@@ -103,7 +135,7 @@ git checkout -- '*.dtsx' '*.dtproj'
 | Cause | Fix |
 |-------|-----|
 | No push access | Ask a repo admin to grant push access |
-| LFS not enabled on repo | Admin: enable Git LFS in repo Settings → General |
+| LFS not enabled on repo | Enable Git LFS in repo Settings → General |
 | Token expired | Re-authenticate: `git credential reject` then retry |
 | GHEC LFS locking not enabled | Contact GitHub Enterprise admin |
 
@@ -146,8 +178,14 @@ git lfs checkout
 **Cause:** You haven't locked the file. This is the expected behavior.
 
 **Fix:**
-1. Right-click the file in VS Code Explorer → **Git LFS: Lock File**
-2. Try saving again — the file should now be writable
+```bash
+git lfs lock path/to/file.dtsx
+```
+
+Or with Copilot CLI:
+```bash
+gh copilot suggest "lock path/to/file.dtsx with git lfs"
+```
 
 ### Files are writable even though I don't hold locks
 
@@ -255,41 +293,6 @@ git config user.name "Your Name Exactly As On GitHub"
 
 ---
 
-## Extension Issues
-
-### "Git LFS: Lock File" not showing in context menu
-
-**Symptom:** Right-click doesn't show LFS lock options
-
-**Possible causes & fixes:**
-
-| Cause | Fix |
-|-------|-----|
-| Extension not installed | `code --install-extension TheArche.git-lfs-file-locker` |
-| Extension disabled | Enable in Extensions view (`Ctrl+Shift+X`) |
-| Not a Git workspace | Open the folder containing the `.git` directory |
-| Git LFS not initialised | Run `git lfs install` in the terminal |
-
-### Extension lock view is empty
-
-**Symptom:** Activity Bar Git LFS view shows no locks
-
-**Fix:**
-1. Click the **refresh** icon in the Git LFS view title bar
-2. Ensure the terminal can access the remote: `git lfs locks`
-3. Check that the workspace root contains a `.git` directory
-
-### Extension shows stale lock data
-
-**Symptom:** Lock view doesn't reflect recent lock/unlock actions
-
-**Fix:**
-1. Click the **refresh** icon
-2. The extension auto-refreshes, but there may be a short delay
-3. If persistent, reload the VS Code window: `Ctrl+Shift+P` → "Developer: Reload Window"
-
----
-
 ## Network & Authentication Issues
 
 ### "Unable to get lock" / network timeout
@@ -346,11 +349,58 @@ git config --global lfs.transfer.enablehrefrewrite true
 
 ---
 
+## Force-Unlock Procedures
+
+### When to force-unlock
+
+Use `--force` when a team member is:
+- Out of office or on leave
+- Unreachable (end of day, different timezone)
+- No longer on the team
+- Holding a stale lock (forgotten/abandoned)
+
+### Steps to force-unlock
+
+```bash
+# 1. Identify who holds the lock and for how long
+git lfs locks --path="path/to/file.dtsx"
+
+# 2. Try to contact the lock holder first (if possible)
+
+# 3. Force-unlock the file
+git lfs unlock path/to/file.dtsx --force
+
+# 4. Lock the file yourself
+git lfs lock path/to/file.dtsx
+
+# 5. Continue your work: edit → commit → push → unlock
+```
+
+Or with Copilot CLI:
+```bash
+gh copilot suggest "force unlock path/to/file.dtsx with git lfs"
+```
+
+> **Warning:** Force-unlocking can cause data loss if the lock holder has uncommitted changes. Always try to contact the developer first.
+
+### Bulk force-unlock (stale lock cleanup)
+
+```bash
+# List all locks to review
+git lfs locks
+
+# Force-unlock each stale lock
+git lfs unlock path/to/file1.dtsx --force
+git lfs unlock path/to/file2.dtsx --force
+```
+
+---
+
 ## Recovery Procedures
 
 ### Recover from accidental force-unlock
 
-If an admin force-unlocked your file while you had uncommitted changes:
+If someone force-unlocked your file while you had uncommitted changes:
 
 ```bash
 # Your changes are still on disk — commit them
@@ -407,6 +457,8 @@ git checkout -- .
 git --version                        # Git version
 git lfs version                      # LFS version
 git lfs env                          # Full LFS environment
+gh --version                         # GitHub CLI version
+gh copilot --version                 # Copilot CLI version
 
 # ─── Configuration ───────────────────────────────────────
 git config --get lfs.setlockablereadonly   # Lock enforcement
