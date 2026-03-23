@@ -29,7 +29,22 @@
 | **5. Unlock** | `gh copilot suggest "unlock path/to/File.dtsx with git lfs"` |
 | **Force unlock** | `gh copilot suggest "force unlock path/to/File.dtsx with git lfs"` |
 | **Explain** | `gh copilot explain "git lfs locks --path=path/to/File.dtsx"` |
+### Method 3 — Copilot Chat Agent Mode (Visual Studio / VS Code)
 
+Open Copilot Chat → select **Agent** mode → type a natural language prompt. Copilot executes commands for you (with confirmation).
+
+| Step | Agent Mode Prompt |
+|------|-------------------|
+| **1. Pull** | `Pull the latest changes from origin` |
+| **2. Lock** | `Lock path/to/File.dtsx with Git LFS` |
+| **3. View locks** | `Show me all active Git LFS locks` |
+| **4. Push** | `Stage path/to/File.dtsx, commit with message "msg", and push` |
+| **5. Unlock** | `Unlock path/to/File.dtsx with Git LFS` |
+| **Force unlock** | `Force unlock path/to/File.dtsx in Git LFS` |
+| **Full cycle** | `Pull latest, lock path/to/File.dtsx, and tell me when it's ready` |
+| **Diagnose** | `My push is being rejected — help me diagnose` |
+
+> **Key advantage:** Agent Mode _executes_ commands (with approval), chains multi-step workflows, and auto-recovers from errors. See [COPILOT-AGENT-MODE.md](COPILOT-AGENT-MODE.md) for the full guide.
 ---
 
 ## Essential Commands

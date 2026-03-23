@@ -29,6 +29,7 @@ lfs-locking-ssis-solution/
 ├── .lfsconfig                      # LFS configuration notes
 ├── docs/
 │   ├── PLAYBOOK.md                 # Full operational playbook
+│   ├── COPILOT-AGENT-MODE.md       # Copilot Chat Agent Mode guide
 │   ├── TROUBLESHOOTING.md          # Common issues & fixes
 │   └── QUICK-REFERENCE.md         # One-page cheat sheet
 ├── packages/                       # Sample SSIS packages for testing
@@ -124,6 +125,23 @@ Use natural language via `gh copilot suggest` or `gh copilot explain`:
 
 > **Tip:** Copilot CLI translates your intent into the correct `git lfs` command and lets you review before executing.
 
+### Method 3 — Copilot Chat Agent Mode (Visual Studio / VS Code)
+
+Open the **Copilot Chat** panel, switch to **Agent** mode, and type natural language prompts. Unlike Methods 1 and 2, Agent Mode **executes commands for you** (with your confirmation), chains multi-step workflows, and auto-recovers from errors.
+
+| Action | Agent Mode Prompt |
+|---|---|
+| **Lock** | `Lock packages/ETL_DailyRefresh.dtsx with Git LFS` |
+| **Unlock** | `Unlock packages/ETL_DailyRefresh.dtsx with Git LFS` |
+| **Force unlock** | `Force unlock packages/ETL_DailyRefresh.dtsx in Git LFS` |
+| **View locks** | `Show me all active Git LFS locks in this repository` |
+| **Full edit cycle** | `Pull latest, lock packages/ETL_DailyRefresh.dtsx, and let me know when it's ready to edit` |
+| **Commit & unlock** | `Stage, commit with message "feat: update ETL", push, and unlock packages/ETL_DailyRefresh.dtsx` |
+| **Diagnose issues** | `My push is being rejected — help me diagnose` |
+| **Full LFS setup** | `Set up Git LFS locking for all .dtsx files with read-only enforcement` |
+
+> See [docs/COPILOT-AGENT-MODE.md](docs/COPILOT-AGENT-MODE.md) for the full Agent Mode guide with all supported commands, advanced scenarios, and tips.
+
 ---
 
 ## Lock Management Commands
@@ -197,6 +215,7 @@ gh copilot suggest "force unlock the file packages/ETL_DailyRefresh.dtsx in git 
 ## Further Reading
 
 - [docs/PLAYBOOK.md](docs/PLAYBOOK.md) — Full operational playbook with architecture details
+- [docs/COPILOT-AGENT-MODE.md](docs/COPILOT-AGENT-MODE.md) — Using Copilot Chat Agent Mode in Visual Studio / VS Code
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — Common issues with solutions
 - [docs/QUICK-REFERENCE.md](docs/QUICK-REFERENCE.md) — Printable one-page cheat sheet
 

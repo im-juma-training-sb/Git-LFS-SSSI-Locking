@@ -196,7 +196,7 @@ Each flag:
 
 ### Method 2 — GitHub Copilot CLI
 
-Use natural language to generate the correct `git lfs` commands:
+Use natural language to generate the correct `git lfs` commands (terminal-based):
 
 ```bash
 # Lock a file
@@ -219,6 +219,31 @@ gh copilot explain "git lfs locks --path=packages/ETL_DailyRefresh.dtsx"
 ```
 
 > **Tip:** Copilot CLI translates your intent into the correct `git lfs` command and lets you review it before executing.
+
+### Method 3 — Copilot Chat Agent Mode (Visual Studio / VS Code)
+
+Use the Copilot Chat panel in **Agent Mode** to run Git LFS commands with natural language — Copilot executes them directly (with your confirmation), chains multi-step operations, and self-corrects on errors.
+
+#### How to use
+
+1. Open **Copilot Chat** in Visual Studio or VS Code
+2. Switch the mode selector to **"Agent"**
+3. Type a natural language prompt
+
+#### Example Prompts
+
+| Action | Agent Mode Prompt |
+|---|---|
+| **Lock a file** | `Lock packages/ETL_DailyRefresh.dtsx with Git LFS` |
+| **Unlock a file** | `Unlock packages/ETL_DailyRefresh.dtsx with Git LFS` |
+| **Force-unlock** | `Force unlock packages/ETL_DailyRefresh.dtsx in Git LFS` |
+| **View all locks** | `Show me all active Git LFS locks in this repository` |
+| **Check a specific lock** | `Who has locked packages/ETL_LoadOrders.dtsx?` |
+| **Full edit cycle** | `Pull latest, lock packages/ETL_DailyRefresh.dtsx, and let me know when it's ready to edit` |
+| **Commit & unlock** | `Stage packages/ETL_DailyRefresh.dtsx, commit with message "feat: update ETL", push, and unlock the file` |
+| **Diagnose issues** | `My .dtsx files are writable but I don't hold any locks — fix this` |
+
+> **Key difference from Copilot CLI:** Agent Mode _executes_ commands for you (with approval), chains multi-step workflows, and can recover from errors autonomously. See [COPILOT-AGENT-MODE.md](COPILOT-AGENT-MODE.md) for the full guide.
 
 ### Checking Who Holds a Lock
 
@@ -474,3 +499,28 @@ gh copilot suggest "check who locked <file> in git lfs"
 gh copilot explain "git lfs locks --path=<file>"
 gh copilot explain "git config lfs.setlockablereadonly true"
 ```
+
+### Copilot Chat Agent Mode (Visual Studio / VS Code)
+
+Open Copilot Chat in **Agent Mode** and type:
+
+```text
+# ─── Lock / Unlock ───────────────────────────────────────
+Lock <file> with Git LFS
+Unlock <file> with Git LFS
+Force unlock <file> in Git LFS
+
+# ─── View Locks ──────────────────────────────────────────
+Show me all active Git LFS locks
+Who has locked <file>?
+
+# ─── Multi-step Workflows ────────────────────────────────
+Pull latest, lock <file>, and let me know when it's ready
+Stage <file>, commit with message "...", push, and unlock
+
+# ─── Diagnostics ─────────────────────────────────────────
+Run a full Git LFS health check on this repository
+My push is being rejected — help me diagnose
+```
+
+> See [COPILOT-AGENT-MODE.md](COPILOT-AGENT-MODE.md) for the full Agent Mode guide with all supported commands.
