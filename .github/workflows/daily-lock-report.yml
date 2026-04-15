@@ -1,0 +1,155 @@
+# =============================================================================
+# GitHub Actions: Daily LFS Lock Report
+# =============================================================================
+# Runs daily at 5:00 AM UTC to report all currently held LFS locks.
+# Creates or updates a pinned GitHub Issue with the lock status.
+# =============================================================================
+
+name: Daily LFS Lock Report
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  lock-report:
+    name: Generate Lock Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Install Git LFS
+        run: git lfs install
+
+      - name: Query LFS locks
+        id: locks
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LOCKS_JSON=$(git lfs locks --json 2>/dev/null || echo "[]")
+          LOCK_COUNT=$(echo "$LOCKS_JSON" | jq 'length')
+
+          echo "lock_count=$LOCK_COUNT" >> $GITHUB_OUTPUT
+
+          REPORT_DATE=$(date -u '+%B %d, %Y at %H:%M UTC')
+          echo "report_date=$REPORT_DATE" >> $GITHUB_OUTPUT
+
+          {
+            echo 'body<<REPORT_EOF'
+
+            echo "## LFS Lock Report"
+            echo ""
+            echo "**Generated:** $REPORT_DATE"
+            echo "**Total locks held:** $LOCK_COUNT"
+            echo ""
+
+            if [[ "$LOCK_COUNT" -eq 0 ]]; then
+              echo "### All Clear"
+              echo ""
+              echo "No files are currently locked. All lockable files are available for editing."
+            else
+              echo "### Currently Locked Files"
+              echo ""
+              echo "| File | Locked By | Lock ID |"
+              echo "|------|-----------|---------|"
+
+              echo "$LOCKS_JSON" | jq -r '.[] | "| `\(.path)` | @\(.owner.name) | \(.id) |"'
+
+              echo ""
+              echo "---"
+              echo ""
+              echo "### Stale Lock?"
+              echo ""
+              echo "If a lock looks stale, contact the owner or an admin can force-unlock:"
+              echo '```bash'
+              echo 'git lfs unlock --id=<lock-id> --force'
+              echo '```'
+            fi
+
+            echo ""
+            echo "---"
+            echo ""
+            echo "*This report is updated daily at 5:00 AM UTC by the [Daily LFS Lock Report](${{ github.server_url }}/${{ github.repository }}/actions/workflows/daily-lock-report.yml) workflow.*"
+
+            echo 'REPORT_EOF'
+          } >> $GITHUB_OUTPUT
+
+      - name: Create or update issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = '🔒 Daily LFS Lock Report';
+            const label = 'lfs-lock-report';
+            const lockCount = parseInt('${{ steps.locks.outputs.lock_count }}');
+            const body = `${{ steps.locks.outputs.body }}`;
+
+            // Ensure label exists
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: label,
+              });
+            } catch {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: label,
+                color: '1d76db',
+                description: 'Auto-generated daily LFS lock report',
+              });
+            }
+
+            // Find existing open issue with the label
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              labels: label,
+              state: 'open',
+              per_page: 1,
+            });
+
+            if (issues.length > 0) {
+              // Update existing issue
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issues[0].number,
+                title: `${title} (${lockCount} lock${lockCount !== 1 ? 's' : ''} held)`,
+                body: body,
+              });
+              core.info(`Updated issue #${issues[0].number}`);
+            } else {
+              // Create new issue
+              const { data: issue } = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `${title} (${lockCount} lock${lockCount !== 1 ? 's' : ''} held)`,
+                body: body,
+                labels: [label],
+              });
+
+              // Pin the issue
+              try {
+                await github.graphql(`
+                  mutation($id: ID!) {
+                    pinIssue(input: { issueId: $id }) {
+                      issue { id }
+                    }
+                  }
+                `, { id: issue.node_id });
+                core.info(`Created and pinned issue #${issue.number}`);
+              } catch (e) {
+                core.warning(`Created issue #${issue.number} but could not pin it: ${e.message}`);
+              }
+            }

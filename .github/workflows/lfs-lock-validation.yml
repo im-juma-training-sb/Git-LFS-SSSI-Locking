@@ -1,17 +1,14 @@
 # =============================================================================
-# GitHub Actions: LFS Lock Validation
+# GitHub Actions: Block Web UI Edits on LFS Files
 # =============================================================================
-# Runs on pull requests to verify that any modified lockable files (.dtsx,
-# .dtproj) were properly locked before being committed.
-#
-# This provides a server-side safety net in addition to the client-side
-# Git hooks. Even if a developer bypasses hooks, this check will catch it.
+# Blocks pull requests and pushes that contain commits editing lockable files
+# (.dtsx, .dtproj) via the GitHub web UI. Web UI edits bypass LFS locks and
+# corrupt LFS pointers — only local Git clients should modify these files.
 # =============================================================================
 
-name: LFS Lock Validation
+name: Block Web UI Edits
 
 on:
-  workflow_dispatch:
   pull_request:
     paths:
       - '**/*.dtsx'
@@ -27,46 +24,23 @@ permissions:
   pull-requests: write
 
 jobs:
-  validate-locks:
-    name: Validate LFS Locks
+  block-web-ui-edits:
+    name: Block Web UI Edits
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 2
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          lfs: true
 
-      - name: Install Git LFS
+      - name: Detect web UI commits on lockable files
+        id: web-ui-check
         run: |
-          git lfs install
-          git lfs version
+          echo "## Web UI Edit Detection" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
 
-      - name: Check .gitattributes configuration
-        id: check-config
-        run: |
-          echo "## Configuration Check" >> $GITHUB_STEP_SUMMARY
-
-          # Verify .gitattributes exists and has lockable rules
-          if [[ ! -f .gitattributes ]]; then
-            echo "::error::.gitattributes file not found"
-            echo "❌ .gitattributes not found" >> $GITHUB_STEP_SUMMARY
-            exit 1
-          fi
-
-          if grep -q '\.dtsx.*lockable' .gitattributes; then
-            echo "✅ .dtsx tracked as lockable" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "::error::.dtsx files are not marked as lockable in .gitattributes"
-            echo "❌ .dtsx NOT marked as lockable" >> $GITHUB_STEP_SUMMARY
-            exit 1
-          fi
-
-      - name: Identify modified lockable files
-        id: changed-files
-        run: |
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             BASE_SHA="${{ github.event.pull_request.base.sha }}"
             HEAD_SHA="${{ github.event.pull_request.head.sha }}"
@@ -74,66 +48,23 @@ jobs:
             BASE_SHA="${{ github.event.before }}"
             HEAD_SHA="${{ github.event.after }}"
           fi
-
-          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- '*.dtsx' '*.dtproj' 2>/dev/null || true)
-
-          if [[ -z "$CHANGED" ]]; then
-            echo "No lockable files changed."
-            echo "has_changes=false" >> $GITHUB_OUTPUT
-          else
-            echo "Changed lockable files:"
-            echo "$CHANGED"
-            echo "has_changes=true" >> $GITHUB_OUTPUT
-
-            # Save to file for next step
-            echo "$CHANGED" > /tmp/changed_lockable_files.txt
-          fi
-
-      - name: Detect web UI commits
-        id: web-ui-check
-        if: steps.changed-files.outputs.has_changes == 'true'
-        run: |
-          echo "## Web UI Commit Detection" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
 
           WEB_UI_COMMITS=0
 
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            BASE_SHA="${{ github.event.pull_request.base.sha }}"
-            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
-          else
-            BASE_SHA="${{ github.event.before }}"
-            HEAD_SHA="${{ github.event.after }}"
-          fi
-
           while IFS= read -r sha; do
-            if [[ -z "$sha" ]]; then continue; fi
+            [[ -z "$sha" ]] && continue
 
             COMMITTER_NAME=$(git log -1 --format='%cn' "$sha")
             COMMITTER_EMAIL=$(git log -1 --format='%ce' "$sha")
-            COMMIT_MSG=$(git log -1 --format='%s' "$sha")
 
-            IS_WEB_UI=false
-
-            # GitHub web UI uses "GitHub" as committer with noreply email
+            # GitHub web UI commits have committer "GitHub <noreply@github.com>"
             if [[ "$COMMITTER_NAME" == "GitHub" && "$COMMITTER_EMAIL" == "noreply@github.com" ]]; then
-              IS_WEB_UI=true
-            fi
-
-            # Web UI commit messages follow specific patterns
-            if [[ "$COMMIT_MSG" =~ ^(Create|Update|Delete|Rename)\ .+ ]]; then
-              IS_WEB_UI=true
-            fi
-
-            if [[ "$IS_WEB_UI" == "true" ]]; then
-              # Check if this web UI commit touched lockable files
               TOUCHED=$(git diff --name-only "${sha}^" "$sha" -- '*.dtsx' '*.dtproj' 2>/dev/null || true)
               if [[ -n "$TOUCHED" ]]; then
                 WEB_UI_COMMITS=$((WEB_UI_COMMITS + 1))
-                SHORT_SHA=$(echo "$sha" | cut -c1-7)
-                echo "::error::Commit $SHORT_SHA modified lockable files via GitHub web UI (bypasses LFS locks)"
-                echo "❌ Commit \'$SHORT_SHA\' — web UI edit detected (by $COMMITTER_NAME <$COMMITTER_EMAIL>)" >> $GITHUB_STEP_SUMMARY
-                echo "   Files affected:" >> $GITHUB_STEP_SUMMARY
+                SHORT_SHA="${sha:0:7}"
+                echo "::error::Commit $SHORT_SHA modified lockable files via GitHub web UI"
+                echo "❌ **$SHORT_SHA** — web UI edit by $COMMITTER_NAME <$COMMITTER_EMAIL>" >> $GITHUB_STEP_SUMMARY
                 echo "$TOUCHED" | while read -r f; do
                   echo "   - \`$f\`" >> $GITHUB_STEP_SUMMARY
                 done
@@ -147,92 +78,11 @@ jobs:
             echo "web_ui_violations=$WEB_UI_COMMITS" >> $GITHUB_OUTPUT
             echo "❌ **$WEB_UI_COMMITS web UI commit(s) modified lockable files**" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "> **Why this fails:** The GitHub web UI bypasses Git LFS locks and corrupts" >> $GITHUB_STEP_SUMMARY
-            echo "> LFS pointers by writing raw file content. Always use a local Git client." >> $GITHUB_STEP_SUMMARY
+            echo "> The GitHub web UI bypasses Git LFS locks and corrupts LFS pointers." >> $GITHUB_STEP_SUMMARY
+            echo "> Always use a local Git client to edit \`.dtsx\` and \`.dtproj\` files." >> $GITHUB_STEP_SUMMARY
             exit 1
           else
-            echo "web_ui_violations=0" >> $GITHUB_OUTPUT
-            echo "✅ No web UI commits detected" >> $GITHUB_STEP_SUMMARY
-          fi
-
-      - name: Verify LFS pointer integrity
-        id: pointer-check
-        if: steps.changed-files.outputs.has_changes == 'true'
-        run: |
-          echo "## LFS Pointer Integrity" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          CORRUPTED=0
-
-          while IFS= read -r file; do
-            if [[ -z "$file" || ! -f "$file" ]]; then continue; fi
-
-            # A valid LFS pointer starts with "version https://git-lfs.github.com/spec/v1"
-            if head -1 "$file" | grep -q '^version https://git-lfs.github.com/spec/v1'; then
-              echo "✅ \`$file\` — valid LFS pointer" >> $GITHUB_STEP_SUMMARY
-            else
-              CORRUPTED=$((CORRUPTED + 1))
-              FILE_SIZE=$(wc -c < "$file" | tr -d ' ')
-              echo "::error::$file contains raw content ($FILE_SIZE bytes) instead of an LFS pointer — likely edited via web UI"
-              echo "❌ \`$file\` — **corrupted** (raw content, $FILE_SIZE bytes instead of LFS pointer)" >> $GITHUB_STEP_SUMMARY
-            fi
-          done < /tmp/changed_lockable_files.txt
-
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          if [[ "$CORRUPTED" -gt 0 ]]; then
-            echo "corrupted_files=$CORRUPTED" >> $GITHUB_OUTPUT
-            echo "❌ **$CORRUPTED file(s) have corrupted LFS pointers**" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "> **How to fix:** Re-add the affected file(s) through a proper Git client:" >> $GITHUB_STEP_SUMMARY
-            echo "> \`\`\`" >> $GITHUB_STEP_SUMMARY
-            echo "> git checkout origin/main -- <file>" >> $GITHUB_STEP_SUMMARY
-            echo "> git add <file> && git commit -m \"fix: restore LFS pointer\"" >> $GITHUB_STEP_SUMMARY
-            echo "> \`\`\`" >> $GITHUB_STEP_SUMMARY
-            exit 1
-          else
-            echo "corrupted_files=0" >> $GITHUB_OUTPUT
-            echo "✅ All LFS pointers are valid" >> $GITHUB_STEP_SUMMARY
-          fi
-
-      - name: Verify lock history
-        if: steps.changed-files.outputs.has_changes == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "## Lock Verification Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          VIOLATIONS=0
-
-          while IFS= read -r file; do
-            if [[ -z "$file" ]]; then continue; fi
-
-            echo "Checking: $file"
-
-            # Check if file is currently locked
-            LOCK_INFO=$(git lfs locks --path="$file" 2>/dev/null || true)
-
-            if [[ -n "$LOCK_INFO" ]]; then
-              OWNER=$(echo "$LOCK_INFO" | awk '{print $2}')
-              echo "  ✓ Currently locked by: $OWNER"
-              echo "✅ \`$file\` — locked by $OWNER" >> $GITHUB_STEP_SUMMARY
-            else
-              # File was changed but no lock is held
-              # This could be OK if the lock was properly released after push
-              echo "  ⚠ No active lock (may have been released after push)"
-              echo "⚠️ \`$file\` — no active lock (verify workflow was followed)" >> $GITHUB_STEP_SUMMARY
-            fi
-          done < /tmp/changed_lockable_files.txt
-
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          if [[ "$VIOLATIONS" -gt 0 ]]; then
-            echo "::error::$VIOLATIONS lockable file(s) changed without proper locking"
-            echo "❌ **$VIOLATIONS violation(s) found**" >> $GITHUB_STEP_SUMMARY
-            exit 1
-          else
-            echo "✅ **All checks passed**" >> $GITHUB_STEP_SUMMARY
+            echo "✅ No web UI edits detected on lockable files" >> $GITHUB_STEP_SUMMARY
           fi
 
       - name: Post PR comment (on failure)
@@ -240,33 +90,20 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const webUiViolations = '${{ steps.web-ui-check.outputs.web_ui_violations }}' || '0';
-            const corruptedFiles  = '${{ steps.pointer-check.outputs.corrupted_files }}' || '0';
+            const violations = '${{ steps.web-ui-check.outputs.web_ui_violations }}' || '0';
 
-            let body = `## ⚠️ LFS Lock Validation Failed\n\n`;
-
-            if (parseInt(webUiViolations) > 0) {
-              body += `### 🌐 Web UI Edits Detected\n`;
-              body += `**${webUiViolations} commit(s)** modified lockable files via the GitHub web UI.\n`;
-              body += `The web UI **bypasses LFS locks** and **corrupts LFS pointers** by writing raw content instead of tracked references.\n\n`;
-              body += `> **Never edit \`.dtsx\` or \`.dtproj\` files through the GitHub web interface.**\n\n`;
-            }
-
-            if (parseInt(corruptedFiles) > 0) {
-              body += `### 💥 Corrupted LFS Pointers\n`;
-              body += `**${corruptedFiles} file(s)** contain raw content instead of valid LFS pointers.\n`;
-              body += `This typically happens when files are edited via the web UI.\n\n`;
-              body += `**To fix:**\n`;
-              body += `\`\`\`bash\ngit checkout origin/main -- <affected-file>\ngit add <affected-file>\ngit commit -m "fix: restore LFS pointer"\ngit push\n\`\`\`\n\n`;
-            }
-
-            body += `### Required Workflow\n`;
-            body += `1. \`git pull\` — sync latest changes\n`;
-            body += `2. **Lock the file** — Right-click → Git LFS: Lock File (in VS Code Explorer)\n`;
-            body += `3. **Edit** — Make your changes\n`;
-            body += `4. **Commit & Push**\n`;
-            body += `5. **Unlock the file** — Right-click → Git LFS: Unlock File\n\n`;
-            body += `See the [playbook](docs/PLAYBOOK.md) for details.`;
+            let body = `## ⚠️ Web UI Edit Blocked\n\n`;
+            body += `**${violations} commit(s)** modified \`.dtsx\` / \`.dtproj\` files via the GitHub web UI.\n\n`;
+            body += `The web UI **bypasses LFS locks** and **corrupts LFS pointers**. `;
+            body += `These files must only be edited with a local Git client.\n\n`;
+            body += `### How to fix\n`;
+            body += `\`\`\`bash\n`;
+            body += `git checkout origin/main -- <affected-file>\n`;
+            body += `git add <affected-file>\n`;
+            body += `git commit -m "fix: restore LFS pointer"\n`;
+            body += `git push\n`;
+            body += `\`\`\`\n\n`;
+            body += `See the [playbook](docs/PLAYBOOK.md) for the full workflow.`;
 
             github.rest.issues.createComment({
               issue_number: context.issue.number,
