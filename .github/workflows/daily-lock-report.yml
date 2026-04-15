@@ -64,9 +64,8 @@ jobs:
             const title = '🔒 Daily LFS Lock Report';
             const label = 'lfs-lock-report';
 
-            // Build markdown body — constructed here to avoid backtick
-            // interpolation issues that occur when passing markdown
-            // through shell outputs and ${{ }} expressions.
+            // Build markdown body in JS to avoid backtick interpolation
+            // issues that occur when passing markdown through shell outputs.
             const lines = [
               '## LFS Lock Report',
               '',
