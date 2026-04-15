@@ -41,15 +41,11 @@ jobs:
 
       - name: Create or update issue
         uses: actions/github-script@v7
-        env:
-          LOCKS_FILE: ${{ runner.temp }}/lfs_locks.json
-          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/daily-lock-report.yml
         with:
           script: |
             const fs = require('fs');
-            const locks = JSON.parse(
-              fs.readFileSync(process.env.LOCKS_FILE, 'utf8')
-            );
+            const locksFile = `${process.env.RUNNER_TEMP}/lfs_locks.json`;
+            const locks = JSON.parse(fs.readFileSync(locksFile, 'utf8'));
             const lockCount = locks.length;
             const reportDate = new Date().toLocaleString('en-US', {
               year: 'numeric',
@@ -61,11 +57,11 @@ jobs:
               timeZoneName: 'short',
             });
 
-            const title = '🔒 Daily LFS Lock Report';
+            const title = '\u{1F512} Daily LFS Lock Report';
             const label = 'lfs-lock-report';
+            const workflowUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/workflows/daily-lock-report.yml`;
+            const suffix = lockCount !== 1 ? 's' : '';
 
-            // Build markdown body in JS to avoid backtick interpolation
-            // issues that occur when passing markdown through shell outputs.
             const lines = [
               '## LFS Lock Report',
               '',
@@ -88,9 +84,7 @@ jobs:
                 '|------|-----------|---------|',
               );
               for (const lock of locks) {
-                lines.push(
-                  `| \`${lock.path}\` | @${lock.owner.name} | ${lock.id} |`,
-                );
+                lines.push(`| \`${lock.path}\` | @${lock.owner.name} | ${lock.id} |`);
               }
               lines.push(
                 '',
@@ -109,22 +103,20 @@ jobs:
               '',
               '---',
               '',
-              `*This report is updated daily at 5:00 AM UTC by the [Daily LFS Lock Report](${process.env.WORKFLOW_URL}) workflow.*`,
+              `*This report is updated daily at 5:00 AM UTC by the [Daily LFS Lock Report](${workflowUrl}) workflow.*`,
             );
 
             const body = lines.join('\n');
+            const fullTitle = `${title} (${lockCount} lock${suffix} held)`;
+            const { owner, repo } = context.repo;
 
             // Ensure label exists
             try {
-              await github.rest.issues.getLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                name: label,
-              });
+              await github.rest.issues.getLabel({ owner, repo, name: label });
             } catch {
               await github.rest.issues.createLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
+                owner,
+                repo,
                 name: label,
                 color: '1d76db',
                 description: 'Auto-generated daily LFS lock report',
@@ -133,8 +125,8 @@ jobs:
 
             // Find existing open issue with the label
             const { data: issues } = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
+              owner,
+              repo,
               labels: label,
               state: 'open',
               per_page: 1,
@@ -142,18 +134,18 @@ jobs:
 
             if (issues.length > 0) {
               await github.rest.issues.update({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
+                owner,
+                repo,
                 issue_number: issues[0].number,
-                title: `${title} (${lockCount} lock${lockCount !== 1 ? 's' : ''} held)`,
+                title: fullTitle,
                 body,
               });
               core.info(`Updated issue #${issues[0].number}`);
             } else {
               const { data: issue } = await github.rest.issues.create({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                title: `${title} (${lockCount} lock${lockCount !== 1 ? 's' : ''} held)`,
+                owner,
+                repo,
+                title: fullTitle,
                 body,
                 labels: [label],
               });
