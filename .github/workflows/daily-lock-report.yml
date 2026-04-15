@@ -66,7 +66,7 @@ jobs:
 
             // Build markdown body — constructed here to avoid backtick
             // interpolation issues that occur when passing markdown
-            // through shell outputs and ${{ }} expressions.
+            // through shell outputs and GitHub expression syntax.
             const lines = [
               '## LFS Lock Report',
               '',
