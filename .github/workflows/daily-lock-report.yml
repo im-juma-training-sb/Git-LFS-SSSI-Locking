@@ -86,12 +86,14 @@ jobs:
 
       - name: Create or update issue
         uses: actions/github-script@v7
+        env:
+          REPORT_BODY: ${{ steps.locks.outputs.body }}
         with:
           script: |
             const title = '🔒 Daily LFS Lock Report';
             const label = 'lfs-lock-report';
             const lockCount = parseInt('${{ steps.locks.outputs.lock_count }}');
-            const body = `${{ steps.locks.outputs.body }}`;
+            const body = process.env.REPORT_BODY;
 
             // Ensure label exists
             try {
