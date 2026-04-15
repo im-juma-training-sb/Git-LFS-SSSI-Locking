@@ -32,68 +32,88 @@ jobs:
         run: git lfs install
 
       - name: Query LFS locks
-        id: locks
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          LOCKS_JSON=$(git lfs locks --json 2>/dev/null || echo "[]")
-          LOCK_COUNT=$(echo "$LOCKS_JSON" | jq 'length')
-
-          echo "lock_count=$LOCK_COUNT" >> $GITHUB_OUTPUT
-
-          REPORT_DATE=$(date -u '+%B %d, %Y at %H:%M UTC')
-          echo "report_date=$REPORT_DATE" >> $GITHUB_OUTPUT
-
-          {
-            echo 'body<<REPORT_EOF'
-
-            echo "## LFS Lock Report"
-            echo ""
-            echo "**Generated:** $REPORT_DATE"
-            echo "**Total locks held:** $LOCK_COUNT"
-            echo ""
-
-            if [[ "$LOCK_COUNT" -eq 0 ]]; then
-              echo "### All Clear"
-              echo ""
-              echo "No files are currently locked. All lockable files are available for editing."
-            else
-              echo "### Currently Locked Files"
-              echo ""
-              echo "| File | Locked By | Lock ID |"
-              echo "|------|-----------|---------|"
-
-              echo "$LOCKS_JSON" | jq -r '.[] | "| `\(.path)` | @\(.owner.name) | \(.id) |"'
-
-              echo ""
-              echo "---"
-              echo ""
-              echo "### Stale Lock?"
-              echo ""
-              echo "If a lock looks stale, contact the owner or an admin can force-unlock:"
-              echo '```bash'
-              echo 'git lfs unlock --id=<lock-id> --force'
-              echo '```'
-            fi
-
-            echo ""
-            echo "---"
-            echo ""
-            echo "*This report is updated daily at 5:00 AM UTC by the [Daily LFS Lock Report](${{ github.server_url }}/${{ github.repository }}/actions/workflows/daily-lock-report.yml) workflow.*"
-
-            echo 'REPORT_EOF'
-          } >> $GITHUB_OUTPUT
+          git lfs locks --json 2>/dev/null \
+            > "$RUNNER_TEMP/lfs_locks.json" \
+            || echo "[]" > "$RUNNER_TEMP/lfs_locks.json"
 
       - name: Create or update issue
         uses: actions/github-script@v7
         env:
-          REPORT_BODY: ${{ steps.locks.outputs.body }}
+          LOCKS_FILE: ${{ runner.temp }}/lfs_locks.json
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/daily-lock-report.yml
         with:
           script: |
+            const fs = require('fs');
+            const locks = JSON.parse(
+              fs.readFileSync(process.env.LOCKS_FILE, 'utf8')
+            );
+            const lockCount = locks.length;
+            const reportDate = new Date().toLocaleString('en-US', {
+              year: 'numeric',
+              month: 'long',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+              timeZone: 'UTC',
+              timeZoneName: 'short',
+            });
+
             const title = '🔒 Daily LFS Lock Report';
             const label = 'lfs-lock-report';
-            const lockCount = parseInt('${{ steps.locks.outputs.lock_count }}');
-            const body = process.env.REPORT_BODY;
+
+            // Build markdown body — constructed here to avoid backtick
+            // interpolation issues that occur when passing markdown
+            // through shell outputs and ${{ }} expressions.
+            const lines = [
+              '## LFS Lock Report',
+              '',
+              `**Generated:** ${reportDate}`,
+              `**Total locks held:** ${lockCount}`,
+              '',
+            ];
+
+            if (lockCount === 0) {
+              lines.push(
+                '### All Clear',
+                '',
+                'No files are currently locked. All lockable files are available for editing.',
+              );
+            } else {
+              lines.push(
+                '### Currently Locked Files',
+                '',
+                '| File | Locked By | Lock ID |',
+                '|------|-----------|---------|',
+              );
+              for (const lock of locks) {
+                lines.push(
+                  `| \`${lock.path}\` | @${lock.owner.name} | ${lock.id} |`,
+                );
+              }
+              lines.push(
+                '',
+                '---',
+                '',
+                '### Stale Lock?',
+                '',
+                'If a lock looks stale, contact the owner or an admin can force-unlock:',
+                '```bash',
+                'git lfs unlock --id=<lock-id> --force',
+                '```',
+              );
+            }
+
+            lines.push(
+              '',
+              '---',
+              '',
+              `*This report is updated daily at 5:00 AM UTC by the [Daily LFS Lock Report](${process.env.WORKFLOW_URL}) workflow.*`,
+            );
+
+            const body = lines.join('\n');
 
             // Ensure label exists
             try {
@@ -122,26 +142,23 @@ jobs:
             });
 
             if (issues.length > 0) {
-              // Update existing issue
               await github.rest.issues.update({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: issues[0].number,
                 title: `${title} (${lockCount} lock${lockCount !== 1 ? 's' : ''} held)`,
-                body: body,
+                body,
               });
               core.info(`Updated issue #${issues[0].number}`);
             } else {
-              // Create new issue
               const { data: issue } = await github.rest.issues.create({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 title: `${title} (${lockCount} lock${lockCount !== 1 ? 's' : ''} held)`,
-                body: body,
+                body,
                 labels: [label],
               });
 
-              // Pin the issue
               try {
                 await github.graphql(`
                   mutation($id: ID!) {
